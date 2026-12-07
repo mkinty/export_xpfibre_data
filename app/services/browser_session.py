@@ -5,18 +5,37 @@ Toutes les méthodes doivent être appelées depuis le même thread (API sync de
 
 from __future__ import annotations
 
+import os
 from typing import Callable
 
-from playwright.sync_api import (
-    Browser,
-    BrowserContext,
-    Locator,
-    Page,
-    Playwright,
-    Error as PWError,
-    TimeoutError as PWTimeout,
-    sync_playwright,
-)
+try:
+    if os.environ.get("XPFIBRE_SANS_PLAYWRIGHT", "").strip().lower() in {"1", "true", "oui", "yes"}:
+        raise ImportError("mode sans Playwright demandé")
+    from playwright.sync_api import (
+        Browser,
+        BrowserContext,
+        Locator,
+        Page,
+        Playwright,
+        Error as PWError,
+        TimeoutError as PWTimeout,
+        sync_playwright,
+    )
+
+    PLAYWRIGHT_LITE = False
+except ImportError:  # Playwright non installé (poste sans droits) : pilotage direct d'Edge/Chrome
+    from .playwright_lite import (  # type: ignore[assignment]
+        Browser,
+        BrowserContext,
+        Locator,
+        Page,
+        Playwright,
+        Error as PWError,
+        TimeoutError as PWTimeout,
+        sync_playwright,
+    )
+
+    PLAYWRIGHT_LITE = True
 
 from app.config import Settings
 
@@ -94,6 +113,8 @@ class BrowserSession:
                 self._browser = self._pw.chromium.launch(**launch_kwargs)
             except Exception as exc2:
                 self.close()
+                if PLAYWRIGHT_LITE:
+                    raise RuntimeError(f"Impossible de lancer Microsoft Edge ou Google Chrome : {exc2}") from exc2
                 raise RuntimeError(
                     "Impossible de lancer un navigateur. Installez Chromium avec : "
                     "python -m playwright install chromium"
@@ -110,7 +131,8 @@ class BrowserSession:
         self.page = self.context.new_page()
         self.logged_in = self._storage_state is not None
         if not self._quiet:
-            self.log("info", "Navigateur démarré.")
+            mode = " (Playwright absent : pilotage direct du navigateur)" if PLAYWRIGHT_LITE else ""
+            self.log("info", f"Navigateur démarré{mode}.")
 
     def close(self) -> None:
         for closer in (

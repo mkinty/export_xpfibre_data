@@ -10,12 +10,10 @@ import unicodedata
 from typing import Callable
 from urllib.parse import urljoin
 
-from playwright.sync_api import Page
-
 from app.config import Settings
 from app.models import DocumentCategory, DocumentLink, Dossier
 
-from .browser_session import BrowserSession, first_visible
+from .browser_session import BrowserSession, Page, first_visible
 
 Logger = Callable[[str, str], None]
 

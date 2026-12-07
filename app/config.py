@@ -6,9 +6,62 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _parse_env_line(line: str) -> tuple[str, str] | None:
+    """Analyse une ligne « CLE=valeur » ; renvoie None pour les lignes vides ou commentées."""
+    line = line.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        return None
+    if line.startswith("export "):
+        line = line[len("export "):].lstrip()
+
+    key, _, value = line.partition("=")
+    key = key.strip()
+    if not key:
+        return None
+    value = value.strip()
+
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        quote = value[0]
+        value = value[1:-1]
+        if quote == '"':
+            value = (
+                value.replace("\\n", "\n")
+                .replace("\\t", "\t")
+                .replace('\\"', '"')
+                .replace("\\\\", "\\")
+            )
+    else:
+        # Commentaire en fin de ligne : « CLE=valeur  # commentaire »
+        for marker in (" #", "\t#"):
+            idx = value.find(marker)
+            if idx != -1:
+                value = value[:idx].rstrip()
+                break
+    return key, value
+
+
+def _load_env_file(path: Path, override: bool = True) -> bool:
+    """Charge un fichier .env dans os.environ sans dépendance externe."""
+    if not path.is_file():
+        return False
+    for raw_line in path.read_text(encoding="utf-8-sig").splitlines():
+        parsed = _parse_env_line(raw_line)
+        if parsed is None:
+            continue
+        key, value = parsed
+        if override or key not in os.environ:
+            os.environ[key] = value
+    return True
+
+
+try:  # python-dotenv est utilisé s'il est disponible...
+    from dotenv import load_dotenv
+except ImportError:  # ...sinon on se rabat sur le lecteur intégré (postes sans droits d'installation)
+    def load_dotenv(dotenv_path: Path | str, override: bool = False) -> bool:
+        return _load_env_file(Path(dotenv_path), override=override)
 
 
 def _as_bool(value: str | None, default: bool = False) -> bool:
