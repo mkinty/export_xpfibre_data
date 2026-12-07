@@ -142,7 +142,7 @@ def chemin_serveur(url: str) -> str:
 # ── Proxy de l'entreprise ─────────────────────────────────────────
 # Par défaut : proxy du poste lu par Python (paramètres Windows « manuels », variables HTTPS_PROXY).
 # Un proxy réglé par script automatique (PAC) n'est pas lu par Python : le préciser alors dans
-# .env (SHAREPOINT_PROXY), appliqué par configurer_proxy().
+# app/config.py (SHAREPOINT_PROXY), appliqué par configurer_proxy().
 _PROXY: str | None = None
 _OUVREUR = None
 
@@ -156,7 +156,7 @@ def configurer_proxy(adresse: str | None) -> None:
 
 def proxy_utilise() -> str:
     if _PROXY:
-        return f"{_PROXY} (.env : SHAREPOINT_PROXY)"
+        return f"{_PROXY} (app/config.py : SHAREPOINT_PROXY)"
     proxies = urllib.request.getproxies()
     return proxies.get("https") or proxies.get("http") or ""
 

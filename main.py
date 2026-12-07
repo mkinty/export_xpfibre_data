@@ -25,9 +25,9 @@ def main() -> None:
     root = tk.Tk()
     try:
         settings = load_settings()
-    except RuntimeError as exc:
+    except (ValueError, TypeError) as exc:
         root.withdraw()
-        messagebox.showerror("Configuration", str(exc))
+        messagebox.showerror("Configuration", f"Valeur invalide dans app/config.py : {exc}")
         return
 
     controller = AppController(settings)

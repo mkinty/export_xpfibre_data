@@ -28,7 +28,7 @@ from typing import Callable
 from app.config import Settings
 from app.models import DocumentLink, Dossier, DossierState, ExportResult
 
-from .browser_session import BrowserSession
+from .browser_session import BrowserSession, LoginError
 from .document_downloader import HttpDownloader, NotAFileError
 from .dossier_scraper import DossierDetailScraper
 from .storage import StorageService, sanitize
@@ -294,6 +294,11 @@ class ExportPipeline:
             with self._stats_lock:
                 self._captures_active -= 1
             self._fail(dossier, exc)
+            if isinstance(exc, LoginError):
+                if not self.cancel.is_set():
+                    self.cancel.set()
+                    self.log("error", f"Export arrêté : {exc}")
+                return
             if not session.healthy():
                 self.log("warning", "Navigateur bloqué : redémarrage…")
                 session.restart()

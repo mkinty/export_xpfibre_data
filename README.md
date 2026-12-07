@@ -26,12 +26,17 @@ exports/
 
 ```powershell
 py -m venv .venv
-.venv\Scripts\python -m pip install playwright python-dotenv requests
+.venv\Scripts\python -m pip install playwright requests
 # Uniquement si Microsoft Edge n'est pas disponible :
 .venv\Scripts\python -m playwright install chromium
 ```
 
-Renseigner les identifiants dans `.env` (voir `.env.example`).
+**Poste sans droit d'installation (Spyder…)** : seul `requests` est nécessaire. Sans `playwright`, l'outil pilote
+directement le Microsoft Edge (ou Google Chrome) du poste (`app/services/playwright_lite.py`, Python standard).
+
+Les réglages (URL du site, dossier de sortie, navigateur, parallélisme, proxy) sont dans **`app/config.py`**.
+Aucun identifiant n'y figure : l'adresse e-mail et le mot de passe XpFibre se saisissent dans la fenêtre du
+navigateur, à la connexion.
 
 ## Lancement
 
@@ -39,7 +44,9 @@ Renseigner les identifiants dans `.env` (voir `.env.example`).
 .venv\Scripts\python main.py
 ```
 
-1. **Charger les dossiers** : connexion puis lecture de toutes les pages du tableau.
+1. **Charger les dossiers** : une fenêtre Edge s'ouvre sur XpFibre ; identifiez-vous (e-mail, mot de passe…).
+   L'outil continue dès que la page XpFibre s'affiche, puis lit toutes les lignes du tableau. La session est
+   partagée avec les navigateurs d'export : une seule identification par lancement.
 2. Sélectionner des dossiers ou un statut entier (Ctrl/Maj + clic), ou filtrer avec la recherche.
 3. **Télécharger la sélection** ou **Tout télécharger**. L'option « Ignorer les dossiers déjà exportés »
    permet de reprendre un export interrompu.
@@ -61,7 +68,7 @@ est tenu à jour à la racine du dossier SharePoint : il sert à la reprise (« 
 - Aucun mot de passe ni cookie n'est enregistré par l'outil : la session reste dans le profil dédié du navigateur
   (`%LOCALAPPDATA%\XpFibreExport\navigateur`). **🚪 Oublier** la supprime (pour changer de compte).
 - Poste d'entreprise avec proxy : si l'outil ne joint pas SharePoint directement, il passe par la page ouverte
-  dans le navigateur (fenêtre réduite, à laisser ouverte). Proxy explicite : `SHAREPOINT_PROXY` dans `.env`.
+  dans le navigateur (fenêtre réduite, à laisser ouverte). Proxy explicite : `SHAREPOINT_PROXY` dans `app/config.py`.
 - Journal détaillé de la connexion : `%LOCALAPPDATA%\XpFibreExport\connexion_sharepoint.log`.
 
 ## Performances
@@ -70,16 +77,17 @@ L'export est parallélisé : plusieurs navigateurs headless (captures + repérag
 alimentent un pool de téléchargements HTTP partagé. Mesuré sur le site réel : 30 à 60 dossiers/min avec
 4 navigateurs et 12 téléchargements (contre ~10 dossiers/min en séquentiel). Au-delà (10 navigateurs), le serveur
 XpFibre ralentit et renvoie des erreurs 500 : le débit baisse (23 dossiers/min mesurés). Réglable dans l'interface
-ou via `BROWSER_WORKERS` / `DOWNLOAD_WORKERS` dans `.env`.
+ou via `BROWSER_WORKERS` / `DOWNLOAD_WORKERS` dans `app/config.py`.
 
 ## Architecture
 
 ```
 app/
-├── config.py                 # lecture du .env
+├── config.py                 # réglages de l'application
 ├── models/                   # Dossier, DocumentLink, ExportResult, états
 ├── services/                 # logique métier (aucune dépendance à Tkinter)
-│   ├── browser_session.py    # Playwright + authentification
+│   ├── browser_session.py    # navigateur + identification de l'utilisateur
+│   ├── playwright_lite.py    # remplaçant de Playwright sans dépendance (Edge/Chrome)
 │   ├── dossier_scraper.py    # lecture du tableau et des liens de documents
 │   ├── document_downloader.py
 │   ├── storage.py            # arborescence, noms de fichiers, index CSV

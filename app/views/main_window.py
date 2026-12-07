@@ -49,7 +49,7 @@ class MainWindow:
         self._export_base = 0
         self.status_var = tk.StringVar(value="Prêt")
 
-        self._build_header(settings.email)
+        self._build_header()
         content = ttk.Frame(root, padding=(18, 14, 18, 0))
         content.pack(fill="both", expand=True)
         self._build_toolbar(content)
@@ -60,14 +60,15 @@ class MainWindow:
         self._set_busy(False)
         root.protocol("WM_DELETE_WINDOW", self._on_close)
         root.after(self.POLL_MS, self._poll_events)
-        self.log.write("info", f"Configuration chargée depuis .env — compte : {settings.email}")
+        self.log.write("info", "Configuration chargée depuis app/config.py. Identifiants XpFibre : à saisir "
+                               "dans la fenêtre du navigateur au moment de la connexion.")
         self._on_mode_change(initial=True)
         if self.mode_var.get() == "sharepoint" and self.sp_link_var.get().strip():
             # Reconnexion silencieuse (sans fenêtre) si le profil garde une session SharePoint
             self.controller.connect_sharepoint(self.sp_link_var.get().strip(), interactive=False)
 
     # ================================================================== construction
-    def _build_header(self, email: str) -> None:
+    def _build_header(self) -> None:
         header = tk.Frame(self.root, bg=Colors.HEADER, height=78)
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -88,7 +89,8 @@ class MainWindow:
         self._conn_label = tk.Label(account, text="Non connecté", font=(FONT, 9, "bold"),
                                     bg=Colors.HEADER, fg=Colors.HEADER_SUB)
         self._conn_label.pack(side="left", padx=(4, 14))
-        tk.Label(account, text=f"👤 {email}", font=(FONT, 9), bg=Colors.HEADER, fg="white").pack(side="left")
+        tk.Label(account, text="👤 Identification dans le navigateur", font=(FONT, 9), bg=Colors.HEADER,
+                 fg="white").pack(side="left")
 
     def _build_toolbar(self, parent) -> None:
         card = Card(parent)

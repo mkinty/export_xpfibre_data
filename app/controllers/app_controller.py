@@ -194,7 +194,7 @@ class AppController:
 
     def _ensure_logged_in(self) -> None:
         if not self.session.logged_in:
-            self.session.login()
+            self.session.login(should_stop=self._cancel.is_set)
             self._emit("connected", True)
 
     def _restart_browser(self) -> None:
@@ -228,7 +228,11 @@ class AppController:
         self._emit("dossiers", dossiers)
 
     def _task_export(self, dossiers: list[Dossier], skip_existing: bool, browsers: int, downloads: int) -> None:
-        self._ensure_logged_in()
+        # Vérifie la session (et fait s'identifier l'utilisateur si elle a expiré) avant de la partager
+        self.session.login(should_stop=self._cancel.is_set)
+        self._emit("connected", True)
+        if self._cancel.is_set():
+            return
         try:
             publisher = self._publisher()
         except Exception as exc:

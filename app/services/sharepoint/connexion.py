@@ -493,7 +493,7 @@ def _conseil_reseau() -> str:
     if pac:
         lignes.append(f"Votre poste règle son proxy par un script automatique ({pac}) : le navigateur "
                       "l'utilise, mais pas l'outil.")
-    lignes.append("Si votre entreprise impose un proxy, indiquez-le dans le fichier .env : "
-                  "SHAREPOINT_PROXY=http://adresse-du-proxy:port (demandez l'adresse au support informatique), "
+    lignes.append("Si votre entreprise impose un proxy, indiquez-le dans le fichier app/config.py : "
+                  'SHAREPOINT_PROXY = "http://adresse-du-proxy:port" (demandez l\'adresse au support informatique), '
                   "puis relancez l'outil.")
     return "\n".join(lignes)

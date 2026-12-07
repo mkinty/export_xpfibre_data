@@ -599,6 +599,9 @@ class Page:
     def is_closed(self) -> bool:
         return self._ferme
 
+    def bring_to_front(self) -> None:
+        self._appel("Page.bringToFront")
+
     def goto(self, url: str, wait_until: str = "load", timeout: float | None = None) -> Response | None:
         delai_ms = self._delai(timeout)
         resultat = self._appel("Page.navigate", {"url": url}, delai_s=delai_ms / 1000)

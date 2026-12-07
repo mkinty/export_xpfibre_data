@@ -13,7 +13,7 @@ DEFAULTS = {
     "output_mode": "local",      # local | sharepoint
     "local_dir": "",
     "sharepoint_link": "",
-    "browsers": None,            # None : valeur du .env
+    "browsers": None,            # None : valeur de app/config.py
     "downloads": None,
     "skip_existing": True,
 }

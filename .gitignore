@@ -10,6 +10,5 @@ wheels/
 .venv
 
 # Secrets & exports
-.env
 exports/
 config_export.json

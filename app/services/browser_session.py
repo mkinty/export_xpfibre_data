@@ -1,4 +1,9 @@
-"""Cycle de vie du navigateur Playwright et authentification sur XpFibre.
+"""Cycle de vie du navigateur et authentification sur XpFibre.
+
+L'utilisateur s'identifie lui-même dans la fenêtre du navigateur (adresse e-mail, mot de
+passe, MFA…), comme pour le lien SharePoint : l'outil ne connaît ni ne stocke aucun
+identifiant. Il attend que la page XpFibre soit ouverte, puis partage les cookies de la
+session avec les navigateurs d'export.
 
 Toutes les méthodes doivent être appelées depuis le même thread (API sync de Playwright).
 """
@@ -6,7 +11,9 @@ Toutes les méthodes doivent être appelées depuis le même thread (API sync de
 from __future__ import annotations
 
 import os
+import time
 from typing import Callable
+from urllib.parse import urlsplit
 
 try:
     if os.environ.get("XPFIBRE_SANS_PLAYWRIGHT", "").strip().lower() in {"1", "true", "oui", "yes"}:
@@ -41,16 +48,7 @@ from app.config import Settings
 
 Logger = Callable[[str, str], None]
 
-EMAIL_SELECTORS = (
-    'input[type="email"], input[name*="mail" i], input[id*="mail" i], '
-    'input[name*="user" i], input[id*="user" i], input[name*="login" i], input[id*="login" i]'
-)
 PASSWORD_SELECTOR = 'input[type="password"]'
-SUBMIT_SELECTORS = (
-    'button[type="submit"], input[type="submit"], '
-    'button:has-text("Connexion"), button:has-text("Se connecter"), '
-    'button:has-text("Suivant"), button:has-text("Login"), button:has-text("Next")'
-)
 
 
 class LoginError(RuntimeError):
@@ -89,6 +87,7 @@ class BrowserSession:
         self.context: BrowserContext | None = None
         self.page: Page | None = None
         self.logged_in = False
+        self._force_visible = False  # fenêtre affichée pour que l'utilisateur s'identifie
 
     # ------------------------------------------------------------------ lifecycle
     @property
@@ -101,6 +100,8 @@ class BrowserSession:
         self._pw = sync_playwright().start()
         channel = self.settings.browser_channel
         headless = self.settings.headless if self._headless is None else self._headless
+        headless = headless and not self._force_visible
+        self._running_headless = headless
         launch_kwargs = {"headless": headless}
         try:
             if channel and channel != "chromium":
@@ -135,6 +136,11 @@ class BrowserSession:
             self.log("info", f"Navigateur démarré{mode}.")
 
     def close(self) -> None:
+        if self.logged_in and self.context is not None:
+            try:  # garde la session pour le prochain démarrage (pas de nouvelle identification)
+                self._storage_state = self.context.storage_state()
+            except Exception:
+                pass
         for closer in (
             lambda: self.context and self.context.close(),
             lambda: self._browser and self._browser.close(),
@@ -146,6 +152,7 @@ class BrowserSession:
                 pass
         self._pw = self._browser = self.context = self.page = None
         self.logged_in = False
+        self._force_visible = False
 
     # ------------------------------------------------------------------ partage de session
     def storage_state(self) -> dict:
@@ -179,6 +186,14 @@ class BrowserSession:
     def on_login_page(self) -> bool:
         return "/login" in self.page.url.lower() or first_visible(self.page.locator(PASSWORD_SELECTOR)) is not None
 
+    def on_xpfibre(self) -> bool:
+        """Page XpFibre ouverte avec une session valide (hors page de connexion)."""
+        try:
+            hote = (urlsplit(self.page.url).hostname or "").lower()
+        except Exception:
+            return False
+        return hote == (urlsplit(self.settings.base_url).hostname or "").lower() and not self.on_login_page()
+
     def goto(self, url: str, attempts: int = 4) -> int:
         """Navigue vers une URL (avec nouvelles tentatives si le serveur répond en erreur)
         et se reconnecte si la session a expiré. Renvoie le statut HTTP de la page."""
@@ -199,80 +214,66 @@ class BrowserSession:
             self.page.wait_for_timeout(2000 * attempt)  # le serveur respire : 2 s, 4 s, 6 s
         self.wait_idle()
         if self.on_login_page():
-            self.log("warning", "Session expirée, reconnexion…")
+            self.log("warning", "Session XpFibre expirée.")
             self.logged_in = False
             self.login(target_url=url)
             status = 200
         return status
 
     # ------------------------------------------------------------------ login
-    def login(self, target_url: str | None = None) -> None:
+    def login(self, target_url: str | None = None, should_stop: Callable[[], bool] = lambda: False) -> None:
+        """Ouvre XpFibre ; si une identification est nécessaire, l'utilisateur la fait dans la
+        fenêtre du navigateur et l'outil attend que la page XpFibre s'affiche."""
         self.start()
-        page = self.page
         target_url = target_url or self.settings.list_url
-        if not self._quiet:
-            self.log("info", f"Connexion à {self.settings.base_url} avec {self.settings.email}…")
-
-        page.goto(target_url, wait_until="domcontentloaded")
+        self.page.goto(target_url, wait_until="domcontentloaded")
         self.wait_idle()
 
-        if not self.on_login_page():
+        if self.on_xpfibre():
             self._authenticated()
             if not self._quiet:
-                self.log("success", "Déjà authentifié.")
+                self.log("success", "Connecté à XpFibre.")
             return
 
-        before = page.url
-        try:
-            self._fill_credentials()
-        except PWTimeout as exc:
-            raise LoginError("Formulaire de connexion introuvable ou non reconnu.") from exc
+        if self._quiet:  # navigateur d'export sans fenêtre : l'identification se fait dans la fenêtre principale
+            raise LoginError("session XpFibre expirée : rechargez la liste des dossiers pour vous reconnecter, "
+                             "puis relancez l'export (les dossiers déjà exportés seront ignorés)")
 
-        # Attend la réponse réelle du serveur (redirection), et non un simple « réseau au repos »
-        try:
-            page.wait_for_url(lambda u: u != before, timeout=self.settings.timeout_ms)
-            page.wait_for_load_state("domcontentloaded")
-        except PWTimeout:
-            pass
-        # Page Microsoft « Rester connecté ? » éventuelle
-        stay = first_visible(page.locator('#idSIButton9, input[value="Oui"], input[value="Yes"]'))
-        if stay is not None and "microsoft" in page.url:
-            stay.click()
+        if self._running_headless:  # il faut une fenêtre visible pour s'identifier
+            self.close()
+            self._force_visible = True
+            self.start()
+            self.page.goto(target_url, wait_until="domcontentloaded")
             self.wait_idle()
 
-        if self.on_login_page():
-            error = first_visible(page.locator(".validation-summary-errors, .alert-danger, .error, [role=alert]"))
-            detail = f" ({error.inner_text().strip()})" if error else ""
-            raise LoginError(f"Échec de l'authentification{detail}. Vérifiez les identifiants du fichier .env.")
-
-        if target_url.rstrip("/") not in page.url:
-            page.goto(target_url, wait_until="domcontentloaded")
+        if not self.on_xpfibre():
+            self._wait_for_user_login(should_stop)
+            if target_url.rstrip("/") not in self.page.url:
+                self.page.goto(target_url, wait_until="domcontentloaded")
             self.wait_idle()
 
         self._authenticated()
-        self.log("success", "Authentification réussie.")
+        self.log("success", "Connexion à XpFibre réussie.")
 
-    def _fill_credentials(self) -> None:
-        page = self.page
-        page.locator(f"{EMAIL_SELECTORS}, {PASSWORD_SELECTOR}").first.wait_for(state="visible", timeout=20000)
-
-        email_input = first_visible(page.locator(EMAIL_SELECTORS))
-        if email_input is not None:
-            email_input.fill(self.settings.email)
-
-        password_input = first_visible(page.locator(PASSWORD_SELECTOR))
-        if password_input is None:
-            # Connexion en deux étapes (email puis mot de passe)
-            self._submit(email_input)
-            page.locator(PASSWORD_SELECTOR).first.wait_for(state="visible", timeout=30000)
-            password_input = first_visible(page.locator(PASSWORD_SELECTOR))
-
-        password_input.fill(self.settings.password)
-        self._submit(password_input)
-
-    def _submit(self, field: Locator | None) -> None:
-        button = first_visible(self.page.locator(SUBMIT_SELECTORS))
-        if button is not None:
-            button.click()
-        elif field is not None:
-            field.press("Enter")
+    def _wait_for_user_login(self, should_stop: Callable[[], bool]) -> None:
+        try:
+            self.page.bring_to_front()
+        except Exception:
+            pass
+        minutes = self.settings.login_timeout_s // 60
+        self.log("info", "🔐 Identifiez-vous sur XpFibre dans la fenêtre du navigateur (adresse e-mail, mot de passe…). "
+                         f"L'outil continue dès que la connexion est faite (délai : {minutes} min). Ne fermez pas la fenêtre.")
+        deadline = time.monotonic() + self.settings.login_timeout_s
+        while not self.on_xpfibre():
+            if should_stop():
+                raise LoginError("connexion à XpFibre annulée")
+            if not self.healthy():
+                self.close()
+                raise LoginError("fenêtre du navigateur fermée avant la fin de l'identification : "
+                                 "relancez l'action pour vous connecter")
+            if time.monotonic() > deadline:
+                raise LoginError(f"identification XpFibre non terminée après {minutes} min : relancez l'action")
+            try:
+                self.page.wait_for_timeout(1000)
+            except PWError:
+                pass

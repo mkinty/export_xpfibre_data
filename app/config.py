@@ -1,79 +1,47 @@
-"""Chargement de la configuration depuis le fichier .env."""
+"""Configuration de l'application.
+
+Les réglages sont écrits directement ci-dessous : modifiez les valeurs puis relancez
+l'application. Aucun identifiant n'est stocké ici : l'adresse e-mail et le mot de passe
+XpFibre se saisissent dans la fenêtre du navigateur, au moment de la connexion.
+"""
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# ============================================================================ réglages
+# Site XpFibre
+XPFIBRE_BASE_URL = "https://oc3.xpfibre.com"
+XPFIBRE_LIST_PATH = "/projetimmobiliers/All"
 
-def _parse_env_line(line: str) -> tuple[str, str] | None:
-    """Analyse une ligne « CLE=valeur » ; renvoie None pour les lignes vides ou commentées."""
-    line = line.strip()
-    if not line or line.startswith("#") or "=" not in line:
-        return None
-    if line.startswith("export "):
-        line = line[len("export "):].lstrip()
+# Dossier de sortie des exports (relatif au dossier du projet, ou chemin absolu)
+OUTPUT_DIR = "./exports"
 
-    key, _, value = line.partition("=")
-    key = key.strip()
-    if not key:
-        return None
-    value = value.strip()
+# Navigateur : "msedge" (Edge installé sur Windows), "chrome", ou "chromium"
+BROWSER_CHANNEL = "msedge"
+# Navigateur principal sans fenêtre. La fenêtre s'affiche de toute façon s'il faut se connecter.
+HEADLESS = False
+TIMEOUT_MS = 60000
 
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-        quote = value[0]
-        value = value[1:-1]
-        if quote == '"':
-            value = (
-                value.replace("\\n", "\n")
-                .replace("\\t", "\t")
-                .replace('\\"', '"')
-                .replace("\\\\", "\\")
-            )
-    else:
-        # Commentaire en fin de ligne : « CLE=valeur  # commentaire »
-        for marker in (" #", "\t#"):
-            idx = value.find(marker)
-            if idx != -1:
-                value = value[:idx].rstrip()
-                break
-    return key, value
+# Parallélisme : navigateurs (pages détail + captures) et téléchargements simultanés
+BROWSER_WORKERS = 4
+DOWNLOAD_WORKERS = 12
+
+# SharePoint (destination « Lien SharePoint ») : envois simultanés et proxy éventuel de
+# l'entreprise (ex. "http://proxy.entreprise.fr:8080"), vide si aucun
+SHAREPOINT_UPLOAD_WORKERS = 8
+SHAREPOINT_PROXY = ""
+
+# Temps laissé à l'utilisateur pour s'identifier dans la fenêtre du navigateur (secondes)
+LOGIN_TIMEOUT_S = 600
 
 
-def _load_env_file(path: Path, override: bool = True) -> bool:
-    """Charge un fichier .env dans os.environ sans dépendance externe."""
-    if not path.is_file():
-        return False
-    for raw_line in path.read_text(encoding="utf-8-sig").splitlines():
-        parsed = _parse_env_line(raw_line)
-        if parsed is None:
-            continue
-        key, value = parsed
-        if override or key not in os.environ:
-            os.environ[key] = value
-    return True
-
-
-try:  # python-dotenv est utilisé s'il est disponible...
-    from dotenv import load_dotenv
-except ImportError:  # ...sinon on se rabat sur le lecteur intégré (postes sans droits d'installation)
-    def load_dotenv(dotenv_path: Path | str, override: bool = False) -> bool:
-        return _load_env_file(Path(dotenv_path), override=override)
-
-
-def _as_bool(value: str | None, default: bool = False) -> bool:
-    if value is None:
-        return default
-    return value.strip().lower() in {"1", "true", "yes", "oui", "on"}
-
-
+# ============================================================================ chargement
 @dataclass
 class Settings:
-    email: str
-    password: str
     base_url: str
     list_path: str
     output_dir: Path
@@ -84,6 +52,7 @@ class Settings:
     download_workers: int = 12
     upload_workers: int = 8
     sharepoint_proxy: str = ""
+    login_timeout_s: int = 600
 
     @property
     def list_url(self) -> str:
@@ -93,31 +62,21 @@ class Settings:
         return f"{self.base_url.rstrip('/')}/projetimmobiliers/{dossier_id}"
 
 
-def load_settings(env_file: Path | None = None) -> Settings:
-    load_dotenv(env_file or PROJECT_ROOT / ".env", override=True)
-
-    email = os.getenv("XPFIBRE_EMAIL", "").strip()
-    password = os.getenv("XPFIBRE_PASSWORD", "")
-    if not email or not password:
-        raise RuntimeError(
-            "Identifiants manquants : renseignez XPFIBRE_EMAIL et XPFIBRE_PASSWORD dans le fichier .env"
-        )
-
-    output = Path(os.getenv("OUTPUT_DIR", "./exports"))
+def load_settings() -> Settings:
+    output = Path(OUTPUT_DIR)
     if not output.is_absolute():
         output = PROJECT_ROOT / output
 
     return Settings(
-        email=email,
-        password=password,
-        base_url=os.getenv("XPFIBRE_BASE_URL", "https://oc3.xpfibre.com"),
-        list_path=os.getenv("XPFIBRE_LIST_PATH", "/projetimmobiliers/All"),
+        base_url=XPFIBRE_BASE_URL,
+        list_path=XPFIBRE_LIST_PATH,
         output_dir=output.resolve(),
-        browser_channel=os.getenv("BROWSER_CHANNEL", "msedge").strip(),
-        headless=_as_bool(os.getenv("HEADLESS"), False),
-        timeout_ms=int(os.getenv("TIMEOUT_MS", "60000")),
-        browser_workers=max(1, int(os.getenv("BROWSER_WORKERS", "4"))),
-        download_workers=max(1, int(os.getenv("DOWNLOAD_WORKERS", "12"))),
-        upload_workers=max(1, int(os.getenv("SHAREPOINT_UPLOAD_WORKERS", "8"))),
-        sharepoint_proxy=os.getenv("SHAREPOINT_PROXY", "").strip(),
+        browser_channel=BROWSER_CHANNEL.strip(),
+        headless=bool(HEADLESS),
+        timeout_ms=int(TIMEOUT_MS),
+        browser_workers=max(1, int(BROWSER_WORKERS)),
+        download_workers=max(1, int(DOWNLOAD_WORKERS)),
+        upload_workers=max(1, int(SHAREPOINT_UPLOAD_WORKERS)),
+        sharepoint_proxy=SHAREPOINT_PROXY.strip(),
+        login_timeout_s=max(60, int(LOGIN_TIMEOUT_S)),
     )
