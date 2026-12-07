@@ -16,6 +16,7 @@ DEFAULTS = {
     "browsers": None,            # None : valeur de app/config.py
     "downloads": None,
     "skip_existing": True,
+    "statuts": [],               # statuts cochés pour le téléchargement par statut
 }
 
 

@@ -22,6 +22,7 @@ from .widgets import Card, LogPanel, StatCard
 
 class MainWindow:
     POLL_MS = 100
+    BODY_MIN_PX = 320  # en dessous, la page défile au lieu d'écraser le tableau et le journal
 
     def __init__(self, root: tk.Tk, controller: AppController):
         self.root = root
@@ -29,8 +30,11 @@ class MainWindow:
         settings = controller.settings
 
         root.title("XpFibre · Export des dossiers immobiliers")
-        root.geometry("1360x880")
-        root.minsize(1100, 700)
+        # Taille adaptée à l'écran (portables) : le reste de la page défile si besoin
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        w, h = min(1360, sw - 40), min(880, sh - 90)
+        root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+        root.minsize(min(820, w), min(480, h))
         apply_theme(root)
 
         prefs = load_preferences()
@@ -50,12 +54,17 @@ class MainWindow:
         self.status_var = tk.StringVar(value="Prêt")
 
         self._build_header()
-        content = ttk.Frame(root, padding=(18, 14, 18, 0))
+        self._build_footer()  # fixée en bas : la progression reste visible quelle que soit la taille
+        page = self._build_scroll_area()
+        content = ttk.Frame(page, padding=(18, 14, 18, 14))
         content.pack(fill="both", expand=True)
         self._build_toolbar(content)
         self._build_stats(content)
         self._build_body(content)
-        self._build_footer()
+        root.after_idle(self._fit_page)
+
+        self.table.set_checked(prefs["statuts"] if isinstance(prefs["statuts"], list) else [])
+        self.table.on_checked_change = self._save_prefs
 
         self._set_busy(False)
         root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -151,6 +160,9 @@ class MainWindow:
         self.btn_load = ttk.Button(actions, text="⟳  Charger les dossiers", style="Primary.TButton",
                                    command=self.controller.load_dossiers)
         self.btn_load.pack(side="left")
+        self.btn_statuts = ttk.Button(actions, text="⬇  Télécharger les statuts cochés", style="Success.TButton",
+                                      command=self._export_checked)
+        self.btn_statuts.pack(side="left", padx=(10, 0))
         self.btn_selected = ttk.Button(actions, text="⬇  Télécharger la sélection", style="Success.TButton",
                                        command=self._export_selected)
         self.btn_selected.pack(side="left", padx=(10, 0))
@@ -174,20 +186,69 @@ class MainWindow:
     def _build_body(self, parent) -> None:
         paned = ttk.PanedWindow(parent, orient="vertical")
         paned.pack(fill="both", expand=True)
+        self._paned = paned
         self.table = DossierTable(paned)
         self.log = LogPanel(paned)
         paned.add(self.table, weight=3)
         paned.add(self.log, weight=1)
 
     def _build_footer(self) -> None:
-        footer = tk.Frame(self.root, bg=Colors.BG)
-        footer.pack(fill="x", padx=18, pady=12)
-        self.progress = ttk.Progressbar(footer, style="Accent.Horizontal.TProgressbar", mode="determinate")
-        self.progress.pack(side="left", fill="x", expand=True)
-        self._progress_label = tk.Label(footer, text="", font=(FONT, 9, "bold"), bg=Colors.BG, fg=Colors.TEXT, width=16)
-        self._progress_label.pack(side="left", padx=(10, 0))
-        tk.Label(footer, textvariable=self.status_var, font=(FONT, 9), bg=Colors.BG, fg=Colors.MUTED,
-                 anchor="e", width=78).pack(side="right")
+        footer = tk.Frame(self.root, bg=Colors.CARD, highlightthickness=1, highlightbackground=Colors.BORDER)
+        footer.pack(side="bottom", fill="x")
+        line = tk.Frame(footer, bg=Colors.CARD)
+        line.pack(fill="x", padx=18, pady=(10, 2))
+        tk.Label(line, text="⬇ Progression", font=(FONT, 10, "bold"), bg=Colors.CARD, fg=Colors.TEXT).pack(side="left")
+        self.progress = ttk.Progressbar(line, style="Accent.Horizontal.TProgressbar", mode="determinate")
+        self.progress.pack(side="left", fill="x", expand=True, padx=12)
+        self._progress_label = tk.Label(line, text="aucun export en cours", font=(FONT, 10, "bold"), bg=Colors.CARD,
+                                        fg=Colors.MUTED, width=24, anchor="e")
+        self._progress_label.pack(side="left")
+        tk.Label(footer, textvariable=self.status_var, font=(FONT, 9), bg=Colors.CARD, fg=Colors.MUTED,
+                 anchor="w", justify="left").pack(fill="x", padx=18, pady=(0, 10))
+
+    # ------------------------------------------------------------------ page défilante
+    def _build_scroll_area(self) -> ttk.Frame:
+        outer = ttk.Frame(self.root)
+        outer.pack(fill="both", expand=True)
+        self._canvas = tk.Canvas(outer, bg=Colors.BG, highlightthickness=0, bd=0, yscrollincrement=40)
+        vsb = ttk.Scrollbar(outer, orient="vertical", command=self._canvas.yview)
+        self._canvas.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y")
+        self._canvas.pack(side="left", fill="both", expand=True)
+        page = ttk.Frame(self._canvas)
+        self._page = page
+        self._page_window = self._canvas.create_window(0, 0, anchor="nw", window=page)
+        self._canvas.bind("<Configure>", self._fit_page)
+        page.bind("<Configure>", lambda _e: self._canvas.configure(scrollregion=self._canvas.bbox("all")))
+        self.root.bind_all("<MouseWheel>", self._on_page_wheel, add="+")
+        return page
+
+    def _fit_page(self, _event=None) -> None:
+        """La page occupe toute la hauteur disponible ; si la fenêtre est trop petite, elle garde sa
+        hauteur naturelle et défile."""
+        width, height = self._canvas.winfo_width(), self._canvas.winfo_height()
+        if width > 1:
+            # Hauteur minimale : barre d'outils + compteurs + au moins BODY_MIN_PX pour le tableau et le journal
+            minimum = self._page.winfo_reqheight() - self._paned.winfo_reqheight() + self.BODY_MIN_PX
+            self._canvas.itemconfigure(self._page_window, width=width, height=max(height, minimum))
+
+    def _on_page_wheel(self, event) -> None:
+        widget = event.widget
+        if isinstance(widget, str):  # listes déroulantes internes de Tk
+            return
+        try:
+            if widget.winfo_toplevel() is not self.root:
+                return
+        except (tk.TclError, KeyError):
+            return
+        # Le tableau, le journal et les compteurs gardent leur propre défilement
+        if isinstance(widget, (ttk.Treeview, tk.Text, tk.Listbox, ttk.Spinbox, tk.Spinbox, ttk.Combobox)):
+            return
+        first, last = self._canvas.yview()
+        if first <= 0 and last >= 1:
+            return
+        step = -1 if event.delta > 0 else 1
+        self._canvas.yview_scroll(step * max(1, abs(event.delta) // 120), "units")
 
     # ================================================================== actions
     def _browse(self) -> None:
@@ -294,6 +355,7 @@ class MainWindow:
             "browsers": self.browsers_var.get(),
             "downloads": self.downloads_var.get(),
             "skip_existing": self.skip_var.get(),
+            "statuts": self.table.checked_statuts() if hasattr(self, "table") else load_preferences()["statuts"],
         })
 
     def _on_headless(self) -> None:
@@ -316,6 +378,29 @@ class MainWindow:
             return False
         self.controller.set_destination("local", Path(value).expanduser().resolve(), "")
         return True
+
+    def _export_checked(self) -> None:
+        dossiers = self.table.checked_dossiers()
+        if not dossiers:
+            message = ("Chargez d'abord la liste des dossiers." if not self.table.dossiers else
+                       "Cochez un ou plusieurs statuts dans la colonne ⬇ du tableau "
+                       "(ou sélectionnez des lignes de statut et appuyez sur Espace).")
+            messagebox.showinfo("Aucun statut coché", message)
+            return
+        counts: dict[str, int] = {}
+        for d in dossiers:
+            counts[d.statut_label] = counts.get(d.statut_label, 0) + 1
+        lines = [f"  • {s} : {n}" for s, n in sorted(counts.items())]
+        if len(lines) > 15:
+            lines = lines[:15] + [f"  … et {len(lines) - 15} autre(s) statut(s)"]
+        if not messagebox.askyesno(
+            "Télécharger par statut",
+            f"Télécharger {len(dossiers)} dossier(s) de {len(counts)} statut(s) ?\n\n" + "\n".join(lines) +
+            "\n\nChaque statut a son dossier, qui contient un dossier par Référence Dossier.",
+        ):
+            return
+        self.log.write("info", f"Téléchargement par statut : {', '.join(sorted(counts))}.")
+        self._start_export(dossiers)
 
     def _export_selected(self) -> None:
         dossiers = self.table.selected_dossiers()
@@ -340,6 +425,7 @@ class MainWindow:
         self.stat_done.set(0)
         self.stat_errors.set(0)
         self.progress.configure(maximum=len(dossiers), value=0)
+        self._progress_label.configure(text=f"0 / {len(dossiers)} dossiers · 0.0 %", fg=Colors.TEXT)
         self._export_started, self._export_base = None, 0
         self.controller.export(dossiers, self.skip_var.get(), self.browsers_var.get(), self.downloads_var.get())
 
@@ -392,7 +478,8 @@ class MainWindow:
         current, total = payload
         self.progress.configure(maximum=max(total, 1), value=current)
         pct = current * 100 / total if total else 0
-        self._progress_label.configure(text=f"{current}/{total}  {pct:.1f}%")
+        self._progress_label.configure(text=f"{current} / {total} dossiers · {pct:.1f} %",
+                                       fg=Colors.SUCCESS if total and current >= total else Colors.TEXT)
         if self._export_started is None:  # premier événement : point de départ (hors dossiers ignorés)
             self._export_started, self._export_base = time.monotonic(), current
             return
@@ -430,7 +517,7 @@ class MainWindow:
 
     # ================================================================== utilitaires
     def _set_busy(self, busy: bool) -> None:
-        for btn in (self.btn_load, self.btn_selected, self.btn_all):
+        for btn in (self.btn_load, self.btn_statuts, self.btn_selected, self.btn_all):
             btn.state(["disabled"] if busy else ["!disabled"])
         self.btn_stop.state(["!disabled"] if busy else ["disabled"])
         self.root.configure(cursor="watch" if busy else "")

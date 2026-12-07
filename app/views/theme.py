@@ -78,7 +78,7 @@ def apply_theme(root: tk.Tk) -> None:
 
     style.configure(
         "Accent.Horizontal.TProgressbar", troughcolor="#e2e8f0", background=Colors.SUCCESS,
-        bordercolor="#e2e8f0", lightcolor=Colors.SUCCESS, darkcolor=Colors.SUCCESS, thickness=10,
+        bordercolor="#e2e8f0", lightcolor=Colors.SUCCESS, darkcolor=Colors.SUCCESS, thickness=16,
     )
     style.configure("Vertical.TScrollbar", background="#e2e8f0", troughcolor=Colors.CARD, borderwidth=0, arrowsize=12)
     style.configure("TPanedwindow", background=Colors.BG)

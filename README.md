@@ -50,8 +50,11 @@ navigateur, à la connexion.
 1. **Charger les dossiers** : une fenêtre Edge s'ouvre sur XpFibre ; identifiez-vous (e-mail, mot de passe…).
    L'outil continue dès que la page XpFibre s'affiche, puis lit toutes les lignes du tableau. La session est
    partagée avec les navigateurs d'export : une seule identification par lancement.
-2. Sélectionner des dossiers ou un statut entier (Ctrl/Maj + clic), ou filtrer avec la recherche.
-3. **Télécharger la sélection** ou **Tout télécharger**. L'option « Ignorer les dossiers déjà exportés »
+2. **Téléchargement par statut** : cocher les statuts voulus dans la colonne ⬇ du tableau (ou Espace sur des
+   lignes de statut ; « Tout cocher / Tout décocher »), puis **Télécharger les statuts cochés**. Tous les dossiers
+   de ces statuts sont exportés, chacun dans `<Statut>/<Référence Dossier>/`. Les statuts cochés sont mémorisés.
+3. Autres choix : sélectionner des dossiers (Ctrl/Maj + clic) puis **Télécharger la sélection**, ou filtrer avec la
+   recherche puis **Tout télécharger**. L'option « Ignorer les dossiers déjà exportés »
    permet de reprendre un export interrompu.
 
 ## Destination SharePoint (dépôt direct)
