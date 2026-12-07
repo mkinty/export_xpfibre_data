@@ -1,0 +1,11 @@
+[project]
+name = "save-xpfibre-data"
+version = "0.1.0"
+description = "Export des dossiers de projets immobiliers XpFibre (captures + documents) via une interface Tkinter"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "playwright>=1.55",
+    "python-dotenv>=1.0",
+    "requests>=2.32",
+]
