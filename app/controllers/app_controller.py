@@ -255,14 +255,20 @@ class AppController:
             upload_workers=self.settings.upload_workers,
         )
         started = time.monotonic()
-        stats = pipeline.run(
-            dossiers,
-            storage_state=self.session.storage_state(),
-            user_agent=self.session.user_agent(),
-            skip_existing=skip_existing,
-            browsers=browsers,
-            downloads=downloads,
-        )
+        fetcher = self.session.browser_fetcher()  # relais si Python ne joint pas le site (proxy)
+        try:
+            stats = pipeline.run(
+                dossiers,
+                storage_state=self.session.storage_state(),
+                user_agent=self.session.user_agent(),
+                skip_existing=skip_existing,
+                browsers=browsers,
+                downloads=downloads,
+                browser_fetcher=fetcher,
+            )
+        finally:
+            if fetcher is not None:
+                fetcher.close()
         elapsed = time.monotonic() - started
         self._emit("summary", stats)
         self._log(

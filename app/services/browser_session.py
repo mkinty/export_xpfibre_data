@@ -158,6 +158,14 @@ class BrowserSession:
     def storage_state(self) -> dict:
         return self.context.storage_state()
 
+    def browser_fetcher(self):
+        """Téléchargements par ce navigateur (mode sans Playwright), sinon None."""
+        if not PLAYWRIGHT_LITE or self._browser is None:
+            return None
+        from .browser_fetch import BrowserFetcher
+
+        return BrowserFetcher(self._browser, self.settings.base_url)
+
     def user_agent(self) -> str:
         return self.page.evaluate("navigator.userAgent")
 

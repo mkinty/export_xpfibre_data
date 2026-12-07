@@ -33,6 +33,9 @@ py -m venv .venv
 
 **Poste sans droit d'installation (Spyder…)** : seul `requests` est nécessaire. Sans `playwright`, l'outil pilote
 directement le Microsoft Edge (ou Google Chrome) du poste (`app/services/playwright_lite.py`, Python standard).
+Si Python ne joint pas le site (proxy d'entreprise à configuration automatique : « getaddrinfo failed »), les
+fichiers sont téléchargés par le navigateur connecté (`app/services/browser_fetch.py`) ; le journal l'indique
+au début de l'export.
 
 Les réglages (URL du site, dossier de sortie, navigateur, parallélisme, proxy) sont dans **`app/config.py`**.
 Aucun identifiant n'y figure : l'adresse e-mail et le mot de passe XpFibre se saisissent dans la fenêtre du

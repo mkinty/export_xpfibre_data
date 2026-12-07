@@ -30,8 +30,10 @@ TIMEOUT_MS = 60000
 BROWSER_WORKERS = 4
 DOWNLOAD_WORKERS = 12
 
-# SharePoint (destination « Lien SharePoint ») : envois simultanés et proxy éventuel de
-# l'entreprise (ex. "http://proxy.entreprise.fr:8080"), vide si aucun
+# SharePoint (destination « Lien SharePoint ») : envois simultanés.
+# Proxy éventuel de l'entreprise (ex. "http://proxy.entreprise.fr:8080"), vide si aucun : utilisé
+# pour SharePoint et pour les téléchargements XpFibre. Facultatif : sans lui, si Python ne joint
+# pas les sites, l'outil passe automatiquement par le navigateur.
 SHAREPOINT_UPLOAD_WORKERS = 8
 SHAREPOINT_PROXY = ""
 

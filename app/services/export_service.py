@@ -194,6 +194,7 @@ class ExportPipeline:
         skip_existing: bool,
         browsers: int,
         downloads: int,
+        browser_fetcher=None,
     ) -> ExportStats:
         self.stats = ExportStats(total=len(dossiers))
         if not skip_existing:
@@ -224,8 +225,14 @@ class ExportPipeline:
             f"{downloads} téléchargement(s) simultané(s).",
         )
 
-        self.downloader = HttpDownloader(timeout_s=max(self.settings.timeout_ms / 1000, 60) * 3, user_agent=user_agent)
+        self.downloader = HttpDownloader(timeout_s=max(self.settings.timeout_ms / 1000, 60) * 3, user_agent=user_agent,
+                                         browser_fetcher=browser_fetcher, log=self.log,
+                                         proxy=self.settings.sharepoint_proxy)
         self.downloader.update_cookies(storage_state.get("cookies", []))
+        if not self.downloader.probe(self.settings.base_url):
+            self.log("warning", "Python n'accède pas directement au site XpFibre (réseau / proxy) : les "
+                                "téléchargements risquent d'échouer. Indiquez le proxy de l'entreprise dans "
+                                "app/config.py (SHAREPOINT_PROXY).")
         # Dossiers « en vol » (capturés, en attente de leurs fichiers) : assez pour que les
         # navigateurs continuent d'avancer pendant que le serveur tarde à répondre.
         self._in_flight = threading.BoundedSemaphore(browsers * 2 + downloads)
