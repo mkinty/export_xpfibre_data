@@ -50,6 +50,10 @@ navigateur, à la connexion.
 1. **Charger les dossiers** : une fenêtre Edge s'ouvre sur XpFibre ; identifiez-vous (e-mail, mot de passe…).
    L'outil continue dès que la page XpFibre s'affiche, puis lit toutes les lignes du tableau. La session est
    partagée avec les navigateurs d'export : une seule identification par lancement.
+   **Chargement de quelques dossiers seulement** : saisir les Références Dossier dans le champ « Références
+   Dossier » (une par ligne, ou séparées par des espaces / virgules ; copier-coller depuis Excel possible). Seuls
+   ces dossiers sont chargés, donc téléchargeables (« Tout télécharger » ne prend qu'eux, rangés par statut) ; les
+   références introuvables sont signalées dans le journal. Champ vide : tous les dossiers.
 2. **Téléchargement par statut** : cocher les statuts voulus dans la colonne ⬇ du tableau (ou Espace sur des
    lignes de statut ; « Tout cocher / Tout décocher »), puis **Télécharger les statuts cochés**. Tous les dossiers
    de ces statuts sont exportés, chacun dans `<Statut>/<Référence Dossier>/`. Les statuts cochés sont mémorisés.

@@ -17,6 +17,7 @@ DEFAULTS = {
     "downloads": None,
     "skip_existing": True,
     "statuts": [],               # statuts cochés pour le téléchargement par statut
+    "references": "",            # Références Dossier à charger (vide : tous les dossiers)
 }
 
 

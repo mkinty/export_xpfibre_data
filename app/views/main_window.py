@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from app.controllers import AppController
+from app.controllers import AppController, parse_references
 from app.services.preferences import load_preferences, save_preferences
 from app.services.sharepoint import connexion as sp_cx
 from app.models import DossierState
@@ -63,6 +63,9 @@ class MainWindow:
         self._build_body(content)
         root.after_idle(self._fit_page)
 
+        self.refs_text.insert("1.0", prefs["references"] if isinstance(prefs["references"], str) else "")
+        self.refs_text.edit_modified(False)
+        self._update_refs_hint()
         self.table.set_checked(prefs["statuts"] if isinstance(prefs["statuts"], list) else [])
         self.table.on_checked_change = self._save_prefs
 
@@ -155,10 +158,33 @@ class MainWindow:
         ttk.Label(options, text="Téléchargements simultanés", style="Card.TLabel").pack(side="left", padx=(18, 6))
         ttk.Spinbox(options, from_=1, to=32, width=4, textvariable=self.downloads_var, state="readonly").pack(side="left")
 
+        # --- Références Dossier à charger (facultatif)
+        refs = ttk.Frame(b, style="Card.TFrame")
+        refs.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(12, 0))
+        refs.columnconfigure(1, weight=1)
+        head = ttk.Frame(refs, style="Card.TFrame")
+        head.grid(row=0, column=0, sticky="nw", padx=(0, 12))
+        ttk.Label(head, text="Références Dossier", style="Section.Card.TLabel").pack(anchor="w")
+        ttk.Label(head, text="facultatif : vide = tous les dossiers", style="Muted.Card.TLabel").pack(anchor="w")
+        box = tk.Frame(refs, bg=Colors.BORDER, padx=1, pady=1)
+        box.grid(row=0, column=1, sticky="ew")
+        self.refs_text = tk.Text(box, height=3, font=("Cascadia Mono", 9), relief="flat", bg="#f8fafc",
+                                 wrap="word", padx=8, pady=6, undo=True)
+        self.refs_text.pack(side="left", fill="both", expand=True)
+        refs_scroll = ttk.Scrollbar(box, orient="vertical", command=self.refs_text.yview)
+        refs_scroll.pack(side="right", fill="y")
+        self.refs_text.configure(yscrollcommand=refs_scroll.set)
+        self.refs_text.bind("<<Modified>>", self._on_refs_modified)
+        side = ttk.Frame(refs, style="Card.TFrame")
+        side.grid(row=0, column=2, sticky="nw", padx=(10, 0))
+        ttk.Button(side, text="✖ Effacer", style="Ghost.TButton", command=self._clear_refs).pack(anchor="w")
+        self._refs_hint = ttk.Label(refs, text="", style="Muted.Card.TLabel")
+        self._refs_hint.grid(row=1, column=1, columnspan=2, sticky="w", pady=(4, 0))
+
         actions = ttk.Frame(b, style="Card.TFrame")
-        actions.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(14, 0))
+        actions.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(14, 0))
         self.btn_load = ttk.Button(actions, text="⟳  Charger les dossiers", style="Primary.TButton",
-                                   command=self.controller.load_dossiers)
+                                   command=self._load)
         self.btn_load.pack(side="left")
         self.btn_statuts = ttk.Button(actions, text="⬇  Télécharger les statuts cochés", style="Success.TButton",
                                       command=self._export_checked)
@@ -269,6 +295,35 @@ class MainWindow:
         path.mkdir(parents=True, exist_ok=True)
         os.startfile(path)  # Windows
 
+    # ------------------------------------------------------------------ références à charger
+    def _references(self) -> list[str]:
+        return parse_references(self.refs_text.get("1.0", "end"))
+
+    def _on_refs_modified(self, _event=None) -> None:
+        if self.refs_text.edit_modified():
+            self.refs_text.edit_modified(False)
+            self._update_refs_hint()
+
+    def _update_refs_hint(self) -> None:
+        n = len(self._references())
+        if n:
+            self.btn_load.configure(text=f"⟳  Charger {n} dossier(s)")
+            self._refs_hint.configure(text=f"{n} référence(s) : seuls ces dossiers seront chargés, puis "
+                                           "téléchargeables (rangés par statut).", foreground=Colors.PRIMARY)
+        else:
+            self.btn_load.configure(text="⟳  Charger les dossiers")
+            self._refs_hint.configure(text="Une référence par ligne, ou séparées par des espaces / virgules "
+                                           "(copier-coller depuis Excel possible).", foreground=Colors.MUTED)
+
+    def _clear_refs(self) -> None:
+        self.refs_text.delete("1.0", "end")
+        self._update_refs_hint()
+        self._save_prefs()
+
+    def _load(self) -> None:
+        self._save_prefs()
+        self.controller.load_dossiers(self._references())
+
     # ------------------------------------------------------------------ destination
     def _on_mode_change(self, initial: bool = False) -> None:
         sharepoint = self.mode_var.get() == "sharepoint"
@@ -356,6 +411,7 @@ class MainWindow:
             "downloads": self.downloads_var.get(),
             "skip_existing": self.skip_var.get(),
             "statuts": self.table.checked_statuts() if hasattr(self, "table") else load_preferences()["statuts"],
+            "references": self.refs_text.get("1.0", "end").strip() if hasattr(self, "refs_text") else "",
         })
 
     def _on_headless(self) -> None:

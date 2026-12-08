@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import os
 import queue
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -34,6 +35,19 @@ def staging_dir(link: str) -> Path:
     key = hashlib.sha1(sp_cx.analyser_lien(link).url.lower().encode("utf-8")).hexdigest()[:12]
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
     return Path(base) / "XpFibreExport" / "staging" / key
+
+
+def parse_references(text: str) -> list[str]:
+    """Références Dossier saisies par l'utilisateur : une par ligne, ou séparées par des espaces,
+    virgules, points-virgules ou tabulations (copier-coller depuis Excel). Doublons retirés."""
+    seen: set[str] = set()
+    refs: list[str] = []
+    for ref in re.split(r"[\s,;]+", text or ""):
+        ref = ref.strip().strip("\"'")
+        if ref and ref.upper() not in seen:
+            seen.add(ref.upper())
+            refs.append(ref)
+    return refs
 
 
 @dataclass
@@ -150,8 +164,11 @@ class AppController:
             self.settings.headless = headless
             self._submit(self._restart_browser, "Redémarrage du navigateur…")
 
-    def load_dossiers(self) -> None:
-        self._submit(self._task_load, "Chargement de la liste des dossiers…")
+    def load_dossiers(self, references: list[str] | None = None) -> None:
+        """Charge tous les dossiers, ou seulement les Références Dossier indiquées."""
+        refs = list(references or [])
+        message = f"Chargement de {len(refs)} dossier(s)…" if refs else "Chargement de la liste des dossiers…"
+        self._submit(lambda: self._task_load(refs), message)
 
     def export(self, dossiers: list[Dossier], skip_existing: bool, browsers: int, downloads: int) -> None:
         if dossiers:
@@ -205,11 +222,15 @@ class AppController:
             self._ensure_logged_in()
 
     # ------------------------------------------------------------------ tâches
-    def _task_load(self) -> None:
+    def _task_load(self, references: list[str] | None = None) -> None:
         self._ensure_logged_in()
+        if references:
+            self._log("info", f"Recherche de {len(references)} Référence(s) Dossier dans la liste XpFibre…")
         dossiers = self.list_scraper.fetch_all(self._cancel.is_set)
         if self._cancel.is_set():
             self._log("warning", "Chargement interrompu : la liste peut être partielle.")
+        if references:
+            dossiers = self._keep_references(dossiers, references)
         exported = self.storage.exported_references()
         if self.output_mode == "sharepoint" and self.sharepoint_connected(self.sharepoint_link):
             try:
@@ -226,6 +247,19 @@ class AppController:
         if missing:
             self._log("warning", f"{missing} dossier(s) sans lien de détail détecté dans « Actions ».")
         self._emit("dossiers", dossiers)
+
+    def _keep_references(self, dossiers: list[Dossier], references: list[str]) -> list[Dossier]:
+        """Ne garde que les dossiers demandés (ordre de saisie) et signale les références introuvables."""
+        by_ref = {d.reference.strip().upper(): d for d in dossiers}
+        found = [by_ref[r.upper()] for r in references if r.upper() in by_ref]
+        missing = [r for r in references if r.upper() not in by_ref]
+        self._log("success" if not missing else "warning",
+                  f"{len(found)} / {len(references)} Référence(s) Dossier trouvée(s) : seuls ces dossiers sont chargés.")
+        if missing:
+            shown = ", ".join(missing[:30]) + (f" … (+{len(missing) - 30})" if len(missing) > 30 else "")
+            self._log("warning", f"Introuvable(s) dans XpFibre (référence mal saisie, ou dossier non visible "
+                                 f"avec votre compte) : {shown}")
+        return found
 
     def _task_export(self, dossiers: list[Dossier], skip_existing: bool, browsers: int, downloads: int) -> None:
         # Vérifie la session (et fait s'identifier l'utilisateur si elle a expiré) avant de la partager
